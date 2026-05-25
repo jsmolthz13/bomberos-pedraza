@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bomberos Pedraza (Nube)</title>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <script src="https://www.gstatic.com/firebasejs/11.6.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/11.6.1/firebase-auth-compat.js"></script>
+</head>
+<body class="bg-slate-900 text-white m-0 p-0">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyB88s2C3x295qAjKXoFu2N3B0qyUEL-lz3Is",
+            authDomain: "bomberospedraza-bcd14.firebaseapp.com",
+            projectId: "bomberospedraza-bcd14",
+            storageBucket: "bomberospedraza-bcd14.firebasestorage.app",
+            messagingSenderId: "723820032016",
+            appId: "1:723820032016:web:69e5fbb35310ae2fb5da95"
+        };
+        
+        const appId = 'bomberos-pedraza-oficial';
+        let db, auth;
+
+        try {
+            if (!firebase.apps.length) {
+                firebase.initializeApp(firebaseConfig);
+                const firestore = firebase.firestore();
+                // Desactivamos la persistencia en este caso para evitar colisiones 
+                // con las restricciones de red del entorno de ejecución
+                firestore.settings({ experimentalForceLongPolling: true });
+            }
+            db = firebase.firestore();
+            auth = firebase.auth();
+        } catch (e) {
+            console.error("Error al inicializar:", e);
+        }
+
+        const CATALOGO_SERVICIOS = {
+            "Traslados": ["Traslado Urbano (Municipio Pedraza)", "Traslado Extra Urbano (Intercomunal/Nacional)"],
+            "Accidente de tránsito": ["Colisión entre vehículos", "Colisión entre motos", "Colisión entre vehículos y motos", "Colisión contra objeto fijo", "Volcamiento de vehículo", "Desbarrancamiento / Salida de vía", "Atropello de peatón"],
+            "Incendios": ["Estructura (Índole Residencial)", "Estructura (Índole Comercial)", "Estructura (Índole Industrial)", "Vehículo Terrestre", "Vegetación / Forestal", "Desechos orgánicos / Basura"],
+            "Atención Prehospitalaria": ["Suministro de Medicamentos", "Signos Vitales", "Nebulización", "Cura de heridas", "Atención por trauma"],
+            "Servicios Comunitarios": ["Suministro de Agua", "Apertura de vivienda", "Despeje de árboles", "Control de insectos", "Inspección técnica"]
+        };
+
+        const PARROQUIAS = ["PARROQUIA CIUDAD BOLIVIA", "PARROQUIA JOSE FELIX RIBAS", "PARROQUIA IGNACIO BRICEÑO", "PARROQUIA JOSE ANTONIO PAEZ"];
+
+        function App() {
+            const [activeTab, setActiveTab] = useState('formulario');
+            const [minutas, setMinutas] = useState([]);
+            const [form, setForm] = useState({ 
+                fecha: new Date().toISOString().split('T')[0], 
+                turno: 'A', 
+                funcionario: 'Sgt. Primero Pérez', 
+                categoria: 'Incendios', 
+                subcategoria: 'Estructura (Índole Residencial)', 
+                ubicacion: PARROQUIAS[0],
+                observaciones: '',
+                imagen: null
+            });
+
+            useEffect(() => {
+                if (auth) auth.signInAnonymously().catch(() => {});
+            }, []);
+
+            useEffect(() => {
+                if (!db) return;
+                const colRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('minutas');
+                const unsubscribe = colRef.onSnapshot(snapshot => {
+                    const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                    setMinutas(data.sort((a, b) => b.id - a.id));
+                }, (err) => {
+                    console.warn("Modo offline activo:", err);
+                });
+                return () => unsubscribe();
+            }, []);
+
+            const guardar = async (e) => {
+                e.preventDefault();
+                if (!db) return alert('Modo Offline: No se pudo conectar a la nube.');
+                try {
+                    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('minutas').add({
+                        ...form,
+                        timestamp: firebase.firestore.FieldValue.serverTimestamp(),
+                        id: Date.now()
+                    });
+                    setForm(prev => ({...prev, observaciones: '', imagen: null}));
+                    alert('¡Minuta guardada con éxito!');
+                } catch (err) {
+                    alert('Error al guardar. La conexión a la red es inestable.');
+                }
+            };
+
+            const manejarImagen = (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (event) => setForm(prev => ({ ...prev, imagen: event.target.result }));
+                reader.readAsDataURL(file);
+            };
+
+            return (
+                <div className="p-4 max-w-md mx-auto">
+                    <header className="bg-red-800 p-4 rounded-xl mb-6 text-center">
+                        <h1 className="font-bold text-xl mb-3">BOMBEROS PEDRAZA</h1>
+                        <div className="flex gap-1 justify-center text-xs">
+                            <button onClick={() => setActiveTab('formulario')} className={`px-3 py-2 rounded-lg ${activeTab === 'formulario' ? 'bg-red-600' : 'bg-red-900'}`}>Registrar</button>
+                            <button onClick={() => setActiveTab('historial')} className={`px-3 py-2 rounded-lg ${activeTab === 'historial' ? 'bg-red-600' : 'bg-red-900'}`}>Historial</button>
+                        </div>
+                    </header>
+
+                    {activeTab === 'formulario' && (
+                        <form onSubmit={guardar} className="bg-slate-800 p-6 rounded-xl space-y-4">
+                            <div className="grid grid-cols-2 gap-2">
+                                <input type="date" value={form.fecha} onChange={e => setForm({...form, fecha: e.target.value})} className="bg-slate-900 p-2 rounded border border-slate-700" />
+                                <select value={form.turno} onChange={e => setForm({...form, turno: e.target.value})} className="bg-slate-900 p-2 rounded border border-slate-700">
+                                    <option>A</option><option>B</option><option>C</option>
+                                </select>
+                            </div>
+                            <input type="text" value={form.funcionario} onChange={e => setForm({...form, funcionario: e.target.value})} className="w-full bg-slate-900 p-2 rounded border border-slate-700" />
+                            <select value={form.ubicacion} onChange={e => setForm({...form, ubicacion: e.target.value})} className="w-full bg-slate-900 p-2 rounded border border-slate-700">
+                                {PARROQUIAS.map(p => <option key={p} value={p}>{p}</option>)}
+                            </select>
+                            <select value={form.categoria} onChange={e => setForm({...form, categoria: e.target.value, subcategoria: CATALOGO_SERVICIOS[e.target.value][0]})} className="w-full bg-slate-900 p-2 rounded border border-slate-700">
+                                {Object.keys(CATALOGO_SERVICIOS).map(c => <option key={c}>{c}</option>)}
+                            </select>
+                            <select value={form.subcategoria} onChange={e => setForm({...form, subcategoria: e.target.value})} className="w-full bg-slate-900 p-2 rounded border border-slate-700">
+                                {CATALOGO_SERVICIOS[form.categoria].map(s => <option key={s}>{s}</option>)}
+                            </select>
+                            <input type="file" accept="image/*" onChange={manejarImagen} className="w-full bg-slate-900 p-2 rounded border border-slate-700 text-sm" />
+                            <textarea value={form.observaciones} onChange={e => setForm({...form, observaciones: e.target.value})} placeholder="Reseña del suceso" className="w-full bg-slate-900 p-2 rounded border border-slate-700 h-24" required></textarea>
+                            <button type="submit" className="w-full bg-red-600 py-3 rounded-lg font-bold">GUARDAR EN LA NUBE</button>
+                        </form>
+                    )}
+
+                    {activeTab === 'historial' && (
+                        <div className="space-y-4">
+                            {minutas.map(m => (
+                                <div key={m.id} className="bg-slate-800 p-4 rounded-xl border border-slate-700">
+                                    {m.imagen && <img src={m.imagen} className="mb-3 rounded-lg w-full h-40 object-cover" />}
+                                    <p className="font-bold text-red-400">{m.categoria}</p>
+                                    <p className="text-sm">{m.subcategoria}</p>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
